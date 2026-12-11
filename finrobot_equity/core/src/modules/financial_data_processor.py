@@ -399,6 +399,19 @@ def calculate_growth_and_forecasts(df_historical: pd.DataFrame, forecast_config:
             current_pe_forecast = current_pe * pe_decline_factor
             df_final.loc[df_final['metrics'] == 'PE Ratio', f_year] = round(current_pe_forecast, 1)
     
+    # Reported EBITDA (e.g. from FMP) also deducts R&D and other operating items,
+    # but the forecast below is built from contribution profit and SG&A only.
+    # Carry the base-year gap as a share of revenue so forecast EBITDA continues
+    # from reported EBITDA instead of jumping to contribution profit minus SG&A.
+    base_values = {
+        metric: df_final.loc[df_final['metrics'] == metric, last_actual_revenue_year].values[0]
+        for metric in ('Revenue', 'Contribution Profit', 'SG&A', 'EBITDA')
+    }
+    other_items_margin = 0.0
+    if all(pd.notna(v) for v in base_values.values()) and base_values['Revenue'] != 0:
+        other_items = base_values['Contribution Profit'] - base_values['SG&A'] - base_values['EBITDA']
+        other_items_margin = other_items / base_values['Revenue']
+
     # Recalculate other metrics based on forecasted margins/values
     for f_year in forecast_years:
         rev = df_final.loc[df_final['metrics'] == 'Revenue', f_year].values[0]
@@ -413,7 +426,7 @@ def calculate_growth_and_forecasts(df_historical: pd.DataFrame, forecast_config:
             df_final.loc[df_final['metrics'] == 'Cost of Operations', f_year] = round(cost_of_ops, 2)
             df_final.loc[df_final['metrics'] == 'Contribution Profit', f_year] = round(contrib_profit, 2)
             if pd.notna(sga):
-                ebitda = contrib_profit - sga
+                ebitda = contrib_profit - sga - rev * other_items_margin
                 df_final.loc[df_final['metrics'] == 'EBITDA', f_year] = round(ebitda, 2)
                 if rev != 0:
                     ebitda_margin = ebitda / rev
